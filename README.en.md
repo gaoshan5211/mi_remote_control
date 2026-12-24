@@ -4,23 +4,21 @@
 
 </div>
 
-## Control Dictation with the voice button
+## Hold to dictate
 
-This fork adds a **Mac Dictation** action. The [dictation branch](https://github.com/gaoshan5211/mi_remote_control/tree/feature/voice-dictation-toggle) builds on [upstream v0.2.0](https://github.com/godarrenw/mi_remote_control/releases/tag/v0.2.0). The `main` branch keeps the upstream application code. [View the code changes](https://github.com/gaoshan5211/mi_remote_control/commit/829b9ab12cea648223752c0e3ebe0dd78d152616)
+The [dictation branch](https://github.com/gaoshan5211/mi_remote_control/tree/feature/voice-dictation-toggle) builds on [upstream v0.2.0](https://github.com/godarrenw/mi_remote_control/releases/tag/v0.2.0). The `main` branch keeps the upstream application code. [View the hold-to-dictate changes](https://github.com/gaoshan5211/mi_remote_control/commit/f579d667a16541541bc4f1009ed1f9907bdcd55b)
 
-In Claude or another app with **Edit → Start Dictation**, click a text field first.
+In Claude or another app with an enabled **Edit → Start Dictation** command, focus a text field. **Hold the voice button to speak and release it to finish.** The text stays in the field for review. MiRemote does not send it.
 
-1. **Tap** the voice button to start Mac Dictation directly. No F5 shortcut recording is needed.
-2. **Hold** the button to speak through the remote. Release it to stop streaming audio. The default hold threshold is 350 ms.
-3. **Tap again** to stop dictation. The text stays in the field for review. MiRemote does not submit it.
+- **Hold** for 350 ms by default to start Mac Dictation. MiRemote buffers the first part of your speech in memory until Dictation is ready. On release, it finishes streaming the buffered audio before ending dictation.
+- **Tap** to start or stop Mac Dictation manually. If you tap first and then hold in the same window, MiRemote reuses that session and ends it on release.
+- **Codex** keeps its own controls. A tap uses `⌘⇧D` by default to toggle dictation in the composer. Holding the button uses your existing voice settings for voice chat without starting Mac Dictation.
 
-On macOS 14.2 and later, MiRemote checks whether the system speech service is still listening. After dictation ends automatically, the next tap starts a new session.
+Hold to dictate requires macOS 14.2 or later. Select remote microphone mode (遥控器麦克风). Enable Dictation in **System Settings → Keyboard → Dictation** and check that its microphone matches the MiRemote output, usually `BlackHole 2ch`. MiRemote waits for a match before streaming to Mac Dictation.
 
-In **Codex**, a tap uses `⌘⇧D` by default to start its own dictation. Holding the button keeps your existing voice settings.
+For apps other than Codex, open **按键映射 → 语音键 → 长按** and choose Mac Dictation (Mac 系统听写) or your existing voice settings (按语音设置执行). Select 跟随全局 to inherit the global setting.
 
-For existing profiles, select **Mac 系统听写** as the voice button’s tap action. To use the remote as the only audio source, check that **System Settings → Keyboard → Dictation → Microphone source** is set to `BlackHole 2ch`.
-
-After cloning this fork on an Apple silicon Mac, run these commands to build `dist/MiRemote.app`. Release links below point to the upstream project.
+After cloning this repository on an Apple silicon Mac, run these commands to build `dist/MiRemote.app`. The release links below point to the upstream project.
 
 ```sh
 git switch feature/voice-dictation-toggle
