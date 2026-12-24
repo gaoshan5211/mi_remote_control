@@ -283,6 +283,7 @@ final class VoiceBridgeApp: VoiceStreamOutput {
     private let decoder = ADPCMDecoder()
     private let post: PCMPostprocessor
     private let sink: PCMSink
+    private let audioOutput: AudioBridge
     private let verbose: Bool
 
     /// 配置位：GUI 主线程写、ATVV 队列读——锁保护（Bool 竞态读写是未定义行为，
@@ -324,7 +325,8 @@ final class VoiceBridgeApp: VoiceStreamOutput {
         self._switchInput = switchInput
         self._doubao = doubao
         self.micDeviceName = micDeviceName
-        var sinks: [PCMSink] = [AudioBridge(deviceName: outputName)]
+        audioOutput = AudioBridge(deviceName: outputName)
+        var sinks: [PCMSink] = [audioOutput]
         if let wavPath {
             sinks.append(WAVSink(url: URL(fileURLWithPath: wavPath)))
         }
@@ -358,7 +360,20 @@ final class VoiceBridgeApp: VoiceStreamOutput {
 
     func atvvVoiceStarted() { beginStream(pid: nil, bufferedMs: 0) }
 
-    private func beginStream(pid: pid_t?, bufferedMs: Int) {
+    // Mac 听写已在指定虚拟声卡取音。只输出 PCM，不触发输入法、修饰键或默认输入切换。
+    func startDictationAudio(pid: pid_t) {
+        beginStream(pid: pid, bufferedMs: 0, audioOnly: true)
+    }
+
+    func discardDictationTail() { audioOutput.dropQueuedSamples() }
+
+    func stopDictationAudio(cancel: Bool, drained: @escaping @Sendable () -> Void) {
+        if cancel { audioOutput.dropQueuedSamples() }
+        atvvVoiceStopped()
+        if !cancel { audioOutput.afterDrain(drained) }
+    }
+
+    private func beginStream(pid: pid_t?, bufferedMs: Int, audioOnly: Bool = false) {
         expectedPID = pid
         audioLeadMs = bufferedMs
         log("语音开始")
@@ -369,8 +384,8 @@ final class VoiceBridgeApp: VoiceStreamOutput {
             cfgLock.lock(); defer { cfgLock.unlock() }
             sessionActive = true
             sessionSwitchedMic = false   // 真正切换后才置位，见 atvvAudioFrame 的 pendingMicSwitch 分支
-            sessionDoubao = _doubao
-            return (_switchInput, _doubao)
+            sessionDoubao = !audioOnly && _doubao
+            return (!audioOnly && _switchInput, sessionDoubao)
         }()
         // 抖动幽灵会话（有 START/STOP 但零音频帧）不做任何有副作用的操作：
         // 麦克风切换和豆包触发一样，等第一个真实音频帧到达再执行——否则遥控器
@@ -750,15 +765,21 @@ final class AppServices {
                 }
             }
         }
+        gate.dictationOutput = DictationHold(queue: queue, output: voiceApp,
+                                             device: options.outputName ?? "BlackHole 2ch",
+                                             currentPID: Self.frontVoicePID)
         voiceGate = gate
         queue.sync { bridge.delegate = gate }
         filter.onVoiceButton = { [weak self, weak mapper, weak gate] event in
             guard let self, self.started, let mapper, let gate else { return }
-            let pid = Self.frontVoicePID()
+            let front = NSWorkspace.shared.frontmostApplication
+            let pid = front?.processIdentifier
+            let macHold = self.voiceApp.switchInput && VoiceButtonGate.usesMacHold(
+                in: self.voiceConfig, bundleID: front?.bundleIdentifier)
             let enabled = !mapper.engine.isSuspended && !mapper.engine.tapRoute.uiCapture && self.voiceApp.doubao
             let ms = self.voiceConfig.settings.holdMs
             queue.async {
-                guard let deadline = gate.button(event, expectedPID: pid, holdMs: ms, enabled: enabled) else { return }
+                guard let deadline = gate.button(event, expectedPID: pid, holdMs: ms, enabled: enabled, macHold: macHold) else { return }
                 // 主运行循环接收原始键，先让已排队的 up 进入 ATVV 队列。旧定时器由截止时刻判废。
                 DispatchQueue.main.asyncAfter(deadline: DispatchTime(uptimeNanoseconds: deadline)) { [weak gate] in
                     guard let gate else { return }
@@ -831,7 +852,7 @@ final class AppServices {
             // 暂停遥控：引擎是唯一事实源，联动 TapEngine（卸/装 hidutil 映射）
             // 与 HealthMonitor（暂停位让健康判定/自动重装豁免）。
             km.engine.onSuspendChanged = { [weak tap, weak health, weak voiceGate] suspended in
-                if suspended { MacDictation.reset() }
+                if suspended { MacDictation.reset(finishHold: true) }
                 if suspended, let voiceGate { queue.async { voiceGate.focusLost() } }
                 health?.setSuspended(suspended)
                 tap?.setSuspended(suspended)
@@ -840,7 +861,7 @@ final class AppServices {
             // 设备移除 / 系统睡眠可能丢 keyUp → 复位引擎与 tap 的按压状态。
             hid.onDeviceMatched = { [weak tap] in tap?.reinstallMapping(reason: "设备重连") }
             hid.onDeviceRemoved = { [weak km, weak tap, weak voiceGate] in
-                MacDictation.reset()
+                MacDictation.reset(finishHold: true)
                 if let voiceGate { queue.async { voiceGate.reset() } }
                 km?.engine.resetInputState(reason: "设备移除")
                 tap?.resetPressState()
@@ -852,7 +873,7 @@ final class AppServices {
             })
             workspaceObservers.append(wsnc.addObserver(
                 forName: NSWorkspace.willSleepNotification, object: nil, queue: nil) { [weak km, weak tap, weak voiceGate] _ in
-                MacDictation.reset()
+                MacDictation.reset(finishHold: true)
                 if let voiceGate { queue.async { voiceGate.reset() } }
                 km?.engine.resetInputState(reason: "系统睡眠")
                 tap?.resetPressState()
@@ -884,7 +905,7 @@ final class AppServices {
             voiceGate?.reset()
             bridge.delegate = voiceApp
         }
-        MacDictation.reset()
+        MacDictation.reset(finishHold: true)
         voiceGate = nil
         voiceApp.forceEndSessionIfActive()   // 同步松触发键、还原输入法/麦克风
         tapEngine?.stop() // 恢复 hidutil 映射

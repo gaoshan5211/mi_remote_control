@@ -83,8 +83,26 @@ enum MacDictation {
         var session = DictationSession()
         var window: AXUIElement?
         var generation = 0
+        struct Hold {
+            let id: UUID
+            let device: UInt32
+            let changed: @Sendable (Bool) -> Void
+            var ready = false
+            var deviceDeadline: UInt64?
+        }
+        var hold: Hold?
+        // 仅以明确的「停止听写」接管手动开启的会话，不向这种会话发送 Esc。
+        var menuOnly = false
+
+        func detach() {
+            let old = hold
+            hold = nil
+            old?.changed(false)
+        }
 
         func clear() {
+            detach()
+            menuOnly = false
             generation &+= 1
             session.reset()
             window = nil
@@ -99,20 +117,106 @@ enum MacDictation {
         }
 
         func monitor(_ token: Int) {
-            queue.asyncAfter(deadline: .now() + .milliseconds(130)) { [self] in
+            let interval = hold == nil ? 130 : (hold?.ready == true ? 95 : 32)
+            queue.asyncAfter(deadline: .now() + .milliseconds(interval)) { [self] in
                 guard token == generation, let pid = session.pid else { return }
-                let action = session.update(front: frontPID(), listening: SystemSpeechInput.running(),
+                if hold != nil, !validTarget(pid) { clear(); return }
+                let input = SystemSpeechInput.status()
+                let action = session.update(front: frontPID(), listening: input?.running,
                                             at: DispatchTime.now().uptimeNanoseconds, tap: false)
                 if action == .finish { finish(pid: pid, valid: { frontPID() == pid }) }
+                if session.phase == .active, let input { checkDevice(input) }
                 if token == generation && session.pid != nil { monitor(token) }
                 else if token == generation { clear() }
             }
         }
 
+        func checkDevice(_ input: SystemSpeechInput.Status) {
+            guard var h = hold, input.running else { return }
+            if input.devices == [h.device] {
+                if !h.ready {
+                    h.ready = true
+                    hold = h
+                    h.changed(true)
+                    log("长按听写已就绪，输入设备匹配")
+                }
+                return
+            }
+            // 系统可能先报告进程取音，再公布设备。若明确使用了其它麦克风，立即停止。
+            let now = DispatchTime.now().uptimeNanoseconds
+            if !h.ready, input.devices.isEmpty {
+                if h.deviceDeadline == nil { h.deviceDeadline = now + 450_000_000; hold = h }
+                if now < (h.deviceDeadline ?? now) { return }
+            }
+            log("听写来源与遥控器输出不符，取消传音")
+            endHold(h.id)
+        }
+
+        func beginHold(_ h: Hold, pid: pid_t, valid: () -> Bool) {
+            guard valid(), let original = focusedWindow(pid), let input = SystemSpeechInput.status() else {
+                h.changed(false)
+                return
+            }
+            if session.pid != nil && !validTarget(pid) { clear() }
+            if session.pid != nil {
+                let action = session.update(front: pid, listening: input.running,
+                                            at: DispatchTime.now().uptimeNanoseconds, tap: false)
+                if action == .finish { finish(pid: pid, valid: valid); h.changed(false); return }
+                if session.pid == nil { clear() }
+            }
+            switch session.phase {
+            case .starting(_, true), .stopping:
+                h.changed(false)
+                return
+            case .active, .starting:
+                // 刚刚轻点开启或连续两段长按。不要再次触发开关。
+                guard validTarget(pid) else { clear(); h.changed(false); return }
+                detach()
+                hold = h
+                if session.phase == .active { checkDevice(input) }
+                return
+            case .idle: break
+            }
+            clear()
+            guard let item = command(pid: pid, valid: valid), valid(),
+                  let current = focusedWindow(pid), CFEqual(current, original) else {
+                h.changed(false)
+                return
+            }
+            if input.running {
+                guard stopItem(item), input.devices == [h.device] else { h.changed(false); return }
+                menuOnly = true
+                session.adopt(pid: pid)
+            } else {
+                guard !stopItem(item), valid(), SystemSpeechInput.running() == false else { h.changed(false); return }
+                AXUIElementSetMessagingTimeout(item, 0.45)
+                guard valid(), AXUIElementPerformAction(item, kAXPressAction as CFString) == .success,
+                      frontPID() == pid else { h.changed(false); return }
+                session.started(pid: pid, wasListening: false, at: DispatchTime.now().uptimeNanoseconds)
+                log("长按已调用开始听写菜单")
+            }
+            window = original
+            hold = h
+            if session.phase == .active { checkDevice(input) }
+            monitor(generation)
+        }
+
+        /// 长按结束只有停止语义，系统已自行结束时不能再按一次「开始听写」。
+        func endHold(_ id: UUID) {
+            guard hold?.id == id else { return }
+            detach()
+            guard let pid = session.pid, validTarget(pid) else { clear(); return }
+            let listening = SystemSpeechInput.running()
+            let decision = session.update(front: pid, listening: listening,
+                                          at: DispatchTime.now().uptimeNanoseconds, tap: true)
+            if decision == .finish { finish(pid: pid, valid: { frontPID() == pid }) }
+            if session.pid == nil { clear() }
+        }
+
         func finish(pid: pid_t, valid: () -> Bool) {
             guard valid(), validTarget(pid) else { clear(); return }
             if let item = command(pid: pid, valid: valid), stopItem(item) {
-                guard valid(), frontPID() == pid else { clear(); return }
+                guard valid(), validTarget(pid), SystemSpeechInput.running() == true else { clear(); return }
                 AXUIElementSetMessagingTimeout(item, 0.45)
                 _ = AXUIElementPerformAction(item, kAXPressAction as CFString)
                 log("已调用停止听写菜单")
@@ -120,7 +224,7 @@ enum MacDictation {
             }
             // 听写由系统输入法消费。postToPid 会越过它并把 Esc 交给 Claude。
             // 复核本次会话、前台窗口与活跃输入，最后一刻才在系统层按下。
-            guard let (down, up) = ActionRunner().makeKeyStroke(key: "escape", mods: []),
+            guard !menuOnly, let (down, up) = ActionRunner().makeKeyStroke(key: "escape", mods: []),
                   valid(), validTarget(pid), SystemSpeechInput.running() == true,
                   frontPID() == pid, valid() else { clear(); return }
             down.post(tap: .cghidEventTap)
@@ -132,6 +236,7 @@ enum MacDictation {
 
         func tap(pid: pid_t, valid: () -> Bool) {
             guard valid() else { return }
+            if hold != nil, validTarget(pid) { return }
             if session.pid != nil, !validTarget(pid) { clear() }
             let listening = SystemSpeechInput.running()
             switch session.update(front: pid, listening: listening, at: DispatchTime.now().uptimeNanoseconds, tap: true) {
@@ -158,9 +263,26 @@ enum MacDictation {
     }
     private static let state = State()
 
-    static func reset(pid: pid_t? = nil) {
+    static func beginHold(id: UUID, pid: pid_t, device: String, changed: @escaping @Sendable (Bool) -> Void) {
+        let deadline = DispatchTime.now() + .milliseconds(750)
         queue.async {
-            if pid == nil || state.session.pid == pid { state.clear() }
+            guard pid > 0, pid != getpid(), frontPID() == pid, !device.isEmpty,
+                  let target = DefaultInput.findInputDevice(named: device) else { changed(false); return }
+            state.beginHold(State.Hold(id: id, device: target, changed: changed), pid: pid) {
+                DispatchTime.now() < deadline && frontPID() == pid
+            }
+        }
+    }
+
+    static func endHold(id: UUID) {
+        queue.async { state.endHold(id) }
+    }
+
+    static func reset(pid: pid_t? = nil, finishHold: Bool = false) {
+        queue.async {
+            guard pid == nil || state.session.pid == pid else { return }
+            if finishHold, let id = state.hold?.id { state.endHold(id); return }
+            state.clear()
         }
     }
 

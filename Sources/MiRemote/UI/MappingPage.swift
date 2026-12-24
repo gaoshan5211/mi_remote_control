@@ -128,6 +128,35 @@ struct MappingPage: View {
         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: Radius.hud))
     }
 
+    @ViewBuilder
+    private var voiceHoldRow: some View {
+        let profile = model.currentProfile
+        let codex = profile == VoiceButtonGate.bundleID
+        let editable = model.voiceMode == .remoteMic && !codex && profile != "com.miremote.controller"
+        let system = editable && VoiceButtonGate.usesMacHold(in: model.config, bundleID: profile)
+        let ms = model.config.settings.holdMs
+        SettingsRow(icon: "mic", iconColor: .orange, title: "长按",
+                    subtitle: system ? "按住满 \(ms) 毫秒开始听写，松开结束。文字保留，不自动发送。"
+                    : (codex ? "保留 Codex 语音对话和听写快捷键" : "按住满 \(ms) 毫秒后按语音设置执行")) {
+            if editable {
+                Menu {
+                    if profile != "global" {
+                        Button("跟随全局") { model.updateBinding(for: .voice) { $0.hold = nil } }
+                        Divider()
+                    }
+                    Button("Mac 系统听写") { model.updateBinding(for: .voice) { $0.hold = VoiceButtonGate.macDictation } }
+                    Button("按语音设置执行") { model.updateBinding(for: .voice) { $0.hold = .voice } }
+                } label: {
+                    let inherited = profile != "global" && model.binding(for: .voice).hold == nil
+                    Text((system ? "Mac 系统听写" : "按语音设置执行") + (inherited ? "（全局）" : ""))
+                }
+                .fixedSize()
+            } else {
+                Text(model.voiceMode == .off ? "已关闭" : "按语音设置执行").foregroundStyle(.secondary)
+            }
+        }
+    }
+
     // MARK: KeyEditor
 
     private var keyEditor: some View {
@@ -162,10 +191,7 @@ struct MappingPage: View {
                 }
                 RowDivider()
                 if key == .voice {
-                    SettingsRow(icon: "mic", iconColor: .orange, title: "长按",
-                                subtitle: "按住满 \(model.config.settings.holdMs) ms 后开始传音，松开停止") {
-                        Text("按语音设置执行").foregroundStyle(.secondary)
-                    }
+                    voiceHoldRow
                 } else {
                     SettingsRow(icon: "clock", iconColor: .orange, title: "长按",
                                 subtitle: "超过 \(model.config.settings.holdMs) ms 触发") {

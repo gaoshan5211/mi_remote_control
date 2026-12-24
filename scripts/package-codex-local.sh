@@ -10,7 +10,7 @@ if [[ -e "$app" ]]; then
     mv "$app" "dist/previous-$(date +%Y%m%d-%H%M%S).app"
 fi
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-sed 's/@SHORT_VERSION@/v0.2.0-codex.5/g; s/@BUILD_VERSION@/47.5/g' Resources/Info-app.plist > "$app/Contents/Info.plist"
+sed 's/@SHORT_VERSION@/v0.2.0-codex.6/g; s/@BUILD_VERSION@/47.6/g' Resources/Info-app.plist > "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist"
 cp .build/miremote "$app/Contents/MacOS/miremote"
 cp Resources/AppIcon.icns "$app/Contents/Resources/"

@@ -230,7 +230,7 @@ final class AudioBridge: PCMSink, @unchecked Sendable {
             workQueue.async { [self] in
                 // 缓冲已有数据才需排空 + 尾巴；已空则直接停机，不做无谓 sleep。
                 if ring.count > 0 {
-                    let deadline = Date().addingTimeInterval(2.0)
+                    let deadline = Date().addingTimeInterval(4.2)
                     while ring.count > 0 && Date() < deadline {
                         Thread.sleep(forTimeInterval: 0.02)
                     }
@@ -250,6 +250,15 @@ final class AudioBridge: PCMSink, @unchecked Sendable {
                 }
             }
         }
+    }
+
+    /// 先排入 streamStopped，再等待同一批写入、排空及尾部保护完成。
+    func afterDrain(_ completion: @escaping @Sendable () -> Void) {
+        stateQueue.async { [self] in workQueue.async(execute: completion) }
+    }
+
+    func dropQueuedSamples() {
+        stateQueue.async { [self] in ring.clear() }
     }
 
     // MARK: 引擎搭建

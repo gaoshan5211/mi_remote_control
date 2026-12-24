@@ -35,6 +35,7 @@ private final class VoiceProbe: VoiceStreamOutput {
 
 enum VoiceButtonSelfTest {
     static func run(_ check: (Bool, String) -> Void) {
+        HoldProbe.run(check)
         do {
             let p = VoiceProbe()
             let t = p.key(true, 10)!
@@ -138,6 +139,20 @@ enum VoiceButtonSelfTest {
         }
         do {
             var cfg = defaultConfig()
+            func mac(_ app: String?) -> Bool { VoiceButtonGate.usesMacHold(in: cfg, bundleID: app) }
+            check(!mac("com.openai.codex") && !mac("com.miremote.controller") && !mac(nil), "Codex、自身和无前台时不启动 Mac 长按听写")
+            check(["com.anthropic.claudefordesktop", "dev.zed.Zed", "com.tencent.xinWeChat", "com.tencent.WeWorkMac",
+                   "com.microsoft.VSCode", "com.microsoft.visual-studio", "other"].allSatisfy { mac($0) },
+                  "其他应用默认使用按住听写")
+            cfg.profiles["global"]?["voice"]?.hold = .voice
+            check(!mac("other"), "全局可切回语音设置")
+            cfg.profiles["other"] = ["voice": KeyBinding(hold: VoiceButtonGate.macDictation)]
+            check(mac("other") && !mac("com.openai.codex"), "按应用单独选择长按听写")
+            cfg.profiles["global"]?["voice"]?.hold = nil
+            cfg.profiles["other"]?["voice"]?.hold = .voice
+            check(!mac("other") && mac("another"), "场景独立选择原语音行为")
+            cfg.profiles["other"]?["voice"]?.hold = nil
+            check(mac("other"), "清除独立设置后恢复全局")
             func tap(_ app: String?) -> Action? { VoiceButtonGate.tapAction(in: cfg, bundleID: app) }
             check(tap("com.openai.codex") == VoiceButtonGate.dictation, "Codex 独立的短按快捷键")
             check(tap("com.apple.TextEdit") == VoiceButtonGate.macDictation
@@ -240,5 +255,81 @@ enum VoiceButtonSelfTest {
                 [down, up].allSatisfy { $0.flags == flags && $0.getIntegerValueField(.keyboardEventKeycode) == 2 },
                 "听写事件为且仅为一对 ⌘⇧D，未投递")
         } else { check(false, "构造听写快捷键") }
+    }
+}
+
+/// 用假听写控制器和内存计数器验证新长按路径。与系统菜单、声卡及真实按键隔离。
+private final class HoldProbe: DictationControl, DictationAudio {
+    nonisolated(unsafe) static var opens = [UUID]()
+    nonisolated(unsafe) static var ends = [UUID]()
+    nonisolated(unsafe) static var callbacks = [@Sendable (Bool) -> Void]()
+    static func beginHold(id: UUID, pid: pid_t, device: String, changed: @escaping @Sendable (Bool) -> Void) {
+        opens.append(id)
+        callbacks.append(changed)
+    }
+    static func endHold(id: UUID) { ends.append(id) }
+    var played = [UInt8]()
+    var starts = 0, drops = 0
+    var drains = [@Sendable () -> Void]()
+    func startDictationAudio(pid: pid_t) { starts += 1 }
+    func atvvAudioFrame(_ frame: Data, sync: (predictor: Int16, stepIndex: Int)?) {
+        played.append(frame.first ?? 0)
+    }
+    func discardDictationTail() { drops += 1 }
+    func stopDictationAudio(cancel: Bool, drained: @escaping @Sendable () -> Void) {
+        if cancel { drops += 1 } else { drains.append(drained) }
+    }
+    static func run(_ check: (Bool, String) -> Void) {
+        defer { opens = []; ends = []; callbacks = [] }
+        let q = DispatchQueue(label: "test.voice.hold")
+        let fake = HoldProbe()
+        let hold = DictationHold(queue: q, output: fake, device: "test", currentPID: { 73 }, control: HoldProbe.self)
+        func start(_ n: UInt8) {
+            hold.startVoiceHold(pid: 73, bufferedMs: 15)
+            hold.atvvAudioFrame(Data(repeating: n, count: 120), sync: (1, 2))
+        }
+        q.sync {
+            start(1)
+            hold.atvvVoiceStopped()
+            hold.atvvAudioFrame(Data([99]), sync: nil)
+            check(opens.count == 1 && fake.played.isEmpty && ends.isEmpty, "松开时听写未就绪，等待首段声音")
+            callbacks[0](true)
+        }
+        q.sync {
+            check(fake.played == [1] && fake.drains.count == 1 && ends.isEmpty, "听写就绪后补开头，松手后的新帧不传")
+            fake.drains.first?()
+        }
+        q.sync {
+            check(ends == opens, "音频传完才结束听写")
+            start(2)
+            callbacks[1](true)
+        }
+        q.sync {
+            hold.atvvVoiceStopped()
+            start(3)
+            callbacks[2](true)
+        }
+        q.sync {
+            check(fake.played == [1, 2] && ends.count == 1, "连续长按先保留上一段结尾")
+            fake.drains.last?()
+        }
+        q.sync {
+            check(fake.played == [1, 2, 3] && ends.count == 1, "上一段完成不能提前关闭新会话")
+            hold.atvvVoiceStopped()
+            hold.cancel(pid: 73)
+            fake.drains.last?()
+            start(4)
+            hold.cancel()
+            callbacks.last?(true)
+        }
+        q.sync {
+            check(fake.drops == 1 && ends == [opens[0], opens[2], opens[3]] && fake.played == [1, 2, 3],
+                  "切走或取消后丢弃尾帧、忽略过期回调")
+            start(5)
+            callbacks.last?(false)
+        }
+        q.sync {
+            check(fake.starts == 3 && ends.last == opens.last, "麦克风不匹配或菜单不可用时不送音")
+        }
     }
 }

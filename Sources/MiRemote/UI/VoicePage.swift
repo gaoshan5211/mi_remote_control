@@ -41,7 +41,7 @@ struct VoicePage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.section) {
                 PageHeader(title: "语音",
-                           subtitle: "选择音频来源，并为不同 App 自动发送各自的语音输入快捷键。")
+                           subtitle: "在「按键映射 → 语音键」设置长按听写。Codex 保留原有语音操作。")
 
                 if model.voiceMode == .remoteMic && !blackHoleInstalled {
                     Label("BlackHole 未安装，遥控器麦克风模式不可用", systemImage: "exclamationmark.triangle.fill")
@@ -51,7 +51,7 @@ struct VoicePage: View {
 
                 SettingsGroup(title: "输入模式") {
                     modeRow(.remoteMic, title: "遥控器麦克风（主打）",
-                            subtitle: "按住语音键说话，音频经蓝牙传回并解码为 16kHz PCM")
+                            subtitle: "按住说话，松开结束。使用 Mac 听写时请确认听写来源为 BlackHole 2ch。")
                     RowDivider()
                     modeRow(.macMic, title: "Mac 内置麦克风",
                             subtitle: "按键仅触发豆包语音输入，用 Mac 麦克风收音")
@@ -128,7 +128,7 @@ struct VoicePage: View {
                                 }
                             }
                         }
-                        Text("这里设置的是遥控器开始传音时，MiRemote 向当前 App 发送的快捷键。请先在对应语音工具里设成同一个键。")
+                        Text("这些设置适用于 Codex 和选择「按语音设置执行」的场景。使用 Mac 系统听写时不会发送这里的快捷键。")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                     .padding(Spacing.cardPadding)
@@ -255,7 +255,7 @@ struct VoicePage: View {
                 Text("3. 把麦克风（音频输入设备）从默认改为 **BlackHole 2ch**。")
                 Text("4. 回到这里按住遥控器语音键说话——上方自检第 3 项变绿即成功。")
                 doubaoMicIllustration
-                Text("只需要设置一次；说话时 MiRemote 会临时把系统输入切到 BlackHole，松开语音键约 1 秒后自动还原。")
+                Text("使用豆包时请将语音键长按设为「按语音设置执行」。Mac 系统听写单独选择麦克风来源。")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             .font(.caption)

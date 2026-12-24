@@ -23,6 +23,12 @@ struct DictationSession {
         phase = .starting(until: now + 2_500_000_000, stopRequested: false)
     }
 
+    /// 前台菜单明确为「停止听写」时可复用从系统菜单手动启动的听写。
+    mutating func adopt(pid: pid_t) {
+        self.pid = pid
+        phase = .active
+    }
+
     /// 在单一会话中轮询。系统自动结束、用户手动取消和焦点变化均作废本次会话。
     mutating func update(front: pid_t?, listening: Bool?, at now: UInt64, tap: Bool) -> Decision {
         guard let pid, front == pid, let listening else {
@@ -65,7 +71,15 @@ enum SystemSpeechInput {
                                    mElement: kAudioObjectPropertyElementMain)
     }
 
-    static func running() -> Bool? {
+    struct Status {
+        var running = false
+        var devices = Set<AudioObjectID>()
+    }
+
+    static func running() -> Bool? { status()?.running }
+
+    /// 仅获取系统语音服务打开的输入设备标识，不拉取样本。
+    static func status() -> Status? {
         guard #available(macOS 14.2, *) else { return nil }
         let system = AudioObjectID(kAudioObjectSystemObject)
         var list = property(kAudioHardwarePropertyProcessObjectList)
@@ -76,6 +90,9 @@ enum SystemSpeechInput {
         guard AudioObjectGetPropertyData(system, &list, 0, nil, &bytes, &clients) == noErr else { return nil }
         var input = property(kAudioProcessPropertyIsRunningInput)
         var bundle = property(kAudioProcessPropertyBundleID)
+        var result = Status()
+        var devices = property(kAudioProcessPropertyDevices)
+        devices.mScope = kAudioObjectPropertyScopeInput
         for id in clients.prefix(Int(bytes) / stride) {
             var active: UInt32 = 0
             var size = UInt32(MemoryLayout<UInt32>.size)
@@ -85,8 +102,15 @@ enum SystemSpeechInput {
             guard AudioObjectGetPropertyData(id, &bundle, 0, nil, &size, &name) == noErr,
                   let name else { continue }
             let identifier = name.takeRetainedValue() as String
-            if identifier == "com.apple.CoreSpeech" || identifier == "com.apple.inputmethod.ironwood" { return true }
+            guard identifier == "com.apple.CoreSpeech" || identifier == "com.apple.inputmethod.ironwood" else { continue }
+            result.running = true
+            var length: UInt32 = 0
+            guard AudioObjectGetPropertyDataSize(id, &devices, 0, nil, &length) == noErr, length >= stride else { continue }
+            var ids = [AudioObjectID](repeating: 0, count: Int(length) / stride)
+            if AudioObjectGetPropertyData(id, &devices, 0, nil, &length, &ids) == noErr {
+                result.devices.formUnion(ids.prefix(Int(length) / stride).filter { $0 != 0 })
+            }
         }
-        return false
+        return result
     }
 }

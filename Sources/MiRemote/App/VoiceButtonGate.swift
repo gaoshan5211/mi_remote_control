@@ -1,10 +1,12 @@
 import Foundation
 
-/// 仍由 VoiceBridgeApp 完成解码、BlackHole、输入法和按键收尾。
-/// 补送开头的帧时，留出相应的播放时间再松开触发键。
-protocol VoiceStreamOutput: ATVVBridgeDelegate {
+/// 长按只有一种输出。蓝牙连接、日志等继续由原来的桥处理。
+protocol VoiceHoldOutput: AnyObject {
     func startVoiceHold(pid: pid_t, bufferedMs: Int)
+    func atvvAudioFrame(_ frame: Data, sync: (predictor: Int16, stepIndex: Int)?)
+    func atvvVoiceStopped()
 }
+protocol VoiceStreamOutput: ATVVBridgeDelegate, VoiceHoldOutput {}
 
 /// 只用于 GUI。按键、定时器、焦点变化和蓝牙回调都在同一条 ATVV 串行队列上处理。
 /// 两条通道没有共用的会话 ID。只有实体按键能判定短按，音频本身不能启动传音。
@@ -25,6 +27,13 @@ final class VoiceButtonGate: ATVVBridgeDelegate {
         return action
     }
 
+    /// 长按与短按独立。旧配置不需要迁移，Codex 始终保留自己的语音路径。
+    static func usesMacHold(in config: MappingConfig, bundleID app: String?) -> Bool {
+        guard let app, !app.isEmpty, app != bundleID, app != "com.miremote.controller" else { return false }
+        let action = config.profiles[app]?["voice"]?.hold ?? config.profiles["global"]?["voice"]?.hold
+        return action == nil || action == macDictation
+    }
+
     private enum Press {
         case idle, cancelled
         case pending(pid_t, UInt64)   // 按下时的前台进程和长按截止时刻
@@ -43,6 +52,12 @@ final class VoiceButtonGate: ATVVBridgeDelegate {
     }
 
     private let output: VoiceStreamOutput
+    var dictationOutput: DictationHold?
+    private var useDictation = false
+    private var player: VoiceHoldOutput {
+        if useDictation, let dictationOutput { return dictationOutput }
+        return output
+    }
     private let currentPID: () -> pid_t?
     private let sendTap: (pid_t) -> Void
     private let now: () -> UInt64
@@ -63,7 +78,7 @@ final class VoiceButtonGate: ATVVBridgeDelegate {
     }
 
     /// 返回需要安排的长按时刻。重复 down 不刷新时钟，重复 up 不产生动作。
-    func button(_ event: ButtonEvent, expectedPID: pid_t?, holdMs: Int, enabled: Bool) -> UInt64? {
+    func button(_ event: ButtonEvent, expectedPID: pid_t?, holdMs: Int, enabled: Bool, macHold: Bool = false) -> UInt64? {
         guard event.key == .voice else { return nil }
         if !event.isDown {
             defer { press = .idle }
@@ -93,6 +108,7 @@ final class VoiceButtonGate: ATVVBridgeDelegate {
             cancel()
             return nil
         }
+        useDictation = macHold
         let delay = UInt64(max(1, min(holdMs, 3_000))) * 1_000_000
         let deadline = event.timeNs + delay
         press = .pending(pid, deadline)
@@ -108,11 +124,13 @@ final class VoiceButtonGate: ATVVBridgeDelegate {
 
     /// 切走再切回也不能复活一次按压；先等原来的 up。
     func cancel() {
+        dictationOutput?.cancel()
         press = .cancelled
         discard()
     }
 
     func focusLost(pid: pid_t? = nil) {
+        dictationOutput?.cancel(pid: pid)
         if let target = press.target {
             if pid == nil || pid == target { cancel() }
         } else if stream == .buffering { discard() }
@@ -120,6 +138,7 @@ final class VoiceButtonGate: ATVVBridgeDelegate {
 
     /// 设备移除/睡眠后可能永远没有 up，下次 down 从头开始。
     func reset() {
+        dictationOutput?.cancel()
         discard()
         press = .idle
         stream = .idle
@@ -147,7 +166,7 @@ final class VoiceButtonGate: ATVVBridgeDelegate {
         guard !frame.isEmpty else { return }
         switch stream {
         case .idle, .discarded: return
-        case .playing: output.atvvAudioFrame(frame, sync: sync)
+        case .playing: player.atvvAudioFrame(frame, sync: sync)
         case .buffering:
             // ADPCM 16 kHz，每毫秒 8 字节。丢失 HID 时也不能无限缓存。
             guard !stoppedEarly, bufferedBytes + frame.count <= 32_000, frames.count < 512 else {
@@ -176,8 +195,9 @@ final class VoiceButtonGate: ATVVBridgeDelegate {
 
     private func play(pid: pid_t) {
         stream = .playing
-        output.startVoiceHold(pid: pid, bufferedMs: (bufferedBytes + 7) / 8)
-        for frame in frames { output.atvvAudioFrame(frame.data, sync: frame.sync) }
+        if !useDictation { dictationOutput?.cancel() }
+        player.startVoiceHold(pid: pid, bufferedMs: (bufferedBytes + 7) / 8)
+        for frame in frames { player.atvvAudioFrame(frame.data, sync: frame.sync) }
         let ended = stoppedEarly
         clearFrames()
         if ended { atvvVoiceStopped() }
@@ -190,7 +210,7 @@ final class VoiceButtonGate: ATVVBridgeDelegate {
     }
 
     private func discard() {
-        if stream == .playing { output.atvvVoiceStopped() }
+        if stream == .playing { player.atvvVoiceStopped() }
         clearFrames()
         stream = .discarded
     }
