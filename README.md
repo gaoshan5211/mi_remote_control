@@ -4,23 +4,21 @@
 
 </div>
 
-## 用遥控器控制听写
+## 长按语音键听写
 
-这个 fork 增加了「Mac 系统听写」动作。功能代码在 [听写分支](https://github.com/gaoshan5211/mi_remote_control/tree/feature/voice-dictation-toggle)，基于 [上游 v0.2.0](https://github.com/godarrenw/mi_remote_control/releases/tag/v0.2.0)。`main` 保留上游功能代码。[查看改动](https://github.com/gaoshan5211/mi_remote_control/commit/829b9ab12cea648223752c0e3ebe0dd78d152616)
+[听写分支](https://github.com/gaoshan5211/mi_remote_control/tree/feature/voice-dictation-toggle) 基于 [上游 v0.2.0](https://github.com/godarrenw/mi_remote_control/releases/tag/v0.2.0)。`main` 保留上游功能代码。[查看长按听写改动](https://github.com/gaoshan5211/mi_remote_control/commit/f579d667a16541541bc4f1009ed1f9907bdcd55b)
 
-在 Claude 等支持「编辑 → 开始听写」的应用中，先把光标放进输入框。
+在 Claude 等支持「编辑 → 开始听写」的应用里，把光标放进输入框。**按住语音键说话，松手结束听写。** 文字留在输入框中，MiRemote 不会自动发送。
 
-1. **轻点**语音键，直接启动 Mac 听写，无需录制 F5。
-2. **按住说话**，松手后遥控器停止传音。默认长按门槛为 350 毫秒。
-3. **再轻点**结束听写。文字留在输入框里，可以检查和修改。MiRemote 不会自动发送。
+- **长按**默认满 350 毫秒启动 Mac 听写。MiRemote 在内存中暂存开头的声音，等听写就绪后传入。松手后传完剩余声音再结束听写。
+- **短按**仍可单独开关 Mac 听写。若已轻点开启，接着长按会沿用同一窗口的听写，松手时自动结束。
+- **Codex** 保留独立操作。短按默认用 `⌘⇧D` 切换输入框听写。长按沿用现有语音设置，方便实时语音对话，不会启动 Mac 听写。
 
-在 macOS 14.2 及以上版本，MiRemote 会检查系统语音服务的取音状态。如果听写已自动结束，下次轻点就会重新开始。
+长按听写需要 macOS 14.2 或更高版本。选用「遥控器麦克风」模式，在「系统设置 → 键盘 → 听写」中开启听写，并确认麦克风来源和 MiRemote 的输出设备一致，默认为 `BlackHole 2ch`。长按时只有确认来源匹配才传音。
 
-**Codex** 的短按默认使用 `⌘⇧D` 启动自己的听写。长按沿用已有语音设置。
+除 Codex 外，可在「按键映射 → 语音键 → 长按」选择「Mac 系统听写」或「按语音设置执行」。应用场景可选择「跟随全局」。
 
-已有配置可在「语音键 → 短按」选择「Mac 系统听写」。只想让听写接收遥控器的声音，请在「系统设置 → 键盘 → 听写 → 麦克风来源」确认选择了 `BlackHole 2ch`。
-
-在 Apple Silicon Mac 上克隆本仓库后，运行以下命令构建 `dist/MiRemote.app`。下方的发布链接指向上游项目。
+在 Apple Silicon Mac 上克隆本仓库后，运行以下命令构建 `dist/MiRemote.app`。下方发布链接指向上游项目。
 
 ```sh
 git switch feature/voice-dictation-toggle
