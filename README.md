@@ -2,6 +2,35 @@
 
 # MiRemote
 
+</div>
+
+## 用遥控器控制听写
+
+这个 fork 增加了「Mac 系统听写」动作。功能代码在 [听写分支](https://github.com/gaoshan5211/mi_remote_control/tree/feature/voice-dictation-toggle)，基于 [上游 v0.2.0](https://github.com/godarrenw/mi_remote_control/releases/tag/v0.2.0)。`main` 保留上游功能代码。[查看改动](https://github.com/gaoshan5211/mi_remote_control/commit/829b9ab12cea648223752c0e3ebe0dd78d152616)
+
+在 Claude 等支持「编辑 → 开始听写」的应用中，先把光标放进输入框。
+
+1. **轻点**语音键，直接启动 Mac 听写，无需录制 F5。
+2. **按住说话**，松手后遥控器停止传音。默认长按门槛为 350 毫秒。
+3. **再轻点**结束听写。文字留在输入框里，可以检查和修改。MiRemote 不会自动发送。
+
+在 macOS 14.2 及以上版本，MiRemote 会检查系统语音服务的取音状态。如果听写已自动结束，下次轻点就会重新开始。
+
+**Codex** 的短按默认使用 `⌘⇧D` 启动自己的听写。长按沿用已有语音设置。
+
+已有配置可在「语音键 → 短按」选择「Mac 系统听写」。只想让听写接收遥控器的声音，请在「系统设置 → 键盘 → 听写 → 麦克风来源」确认选择了 `BlackHole 2ch`。
+
+在 Apple Silicon Mac 上克隆本仓库后，运行以下命令构建 `dist/MiRemote.app`。下方的发布链接指向上游项目。
+
+```sh
+git switch feature/voice-dictation-toggle
+./scripts/package-codex-local.sh
+```
+
+---
+
+<div align="center">
+
 **小米蓝牙遥控器 2 Pro → macOS 全能控制台**
 躺着就能指挥 AI 写代码：按住语音键对遥控器说话直接出字，13 个键映射成 Mac 的任何操作。
 
