@@ -2,6 +2,35 @@
 
 # MiRemote
 
+</div>
+
+## Control Dictation with the voice button
+
+This fork adds a **Mac Dictation** action. The [dictation branch](https://github.com/gaoshan5211/mi_remote_control/tree/feature/voice-dictation-toggle) builds on [upstream v0.2.0](https://github.com/godarrenw/mi_remote_control/releases/tag/v0.2.0). The `main` branch keeps the upstream application code. [View the code changes](https://github.com/gaoshan5211/mi_remote_control/commit/829b9ab12cea648223752c0e3ebe0dd78d152616)
+
+In Claude or another app with **Edit → Start Dictation**, click a text field first.
+
+1. **Tap** the voice button to start Mac Dictation directly. No F5 shortcut recording is needed.
+2. **Hold** the button to speak through the remote. Release it to stop streaming audio. The default hold threshold is 350 ms.
+3. **Tap again** to stop dictation. The text stays in the field for review. MiRemote does not submit it.
+
+On macOS 14.2 and later, MiRemote checks whether the system speech service is still listening. After dictation ends automatically, the next tap starts a new session.
+
+In **Codex**, a tap uses `⌘⇧D` by default to start its own dictation. Holding the button keeps your existing voice settings.
+
+For existing profiles, select **Mac 系统听写** as the voice button’s tap action. To use the remote as the only audio source, check that **System Settings → Keyboard → Dictation → Microphone source** is set to `BlackHole 2ch`.
+
+After cloning this fork on an Apple silicon Mac, run these commands to build `dist/MiRemote.app`. Release links below point to the upstream project.
+
+```sh
+git switch feature/voice-dictation-toggle
+./scripts/package-codex-local.sh
+```
+
+---
+
+<div align="center">
+
 **Xiaomi Bluetooth Remote 2 Pro → a full macOS control console**
 Command AI to write code from your couch: hold the voice key and talk to type directly; 13 keys mapped to any Mac action.
 
