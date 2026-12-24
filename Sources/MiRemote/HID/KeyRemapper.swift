@@ -47,7 +47,7 @@ enum KeyRemapper {
 
     /// 只静默、不送入 MappingEngine 的设备级映射。
     /// 遥控器语音键同时报告键盘 F5；终端会把 F5 的 ESC[15~ 序列显示成 `~`。
-    /// 映射到 F21 usage 后 macOS 不产生键盘事件，真正的语音生命周期仍由 ATVV BLE 通道处理。
+    /// 映射到 F21 usage 后 macOS 不产生键盘事件，GUI 由原始 HID 按键判定短按和长按，ATVV 只负责音频。
     private static let silentTable: [(src: UInt32, dst: UInt32)] = [
         (0x3E, 0x70), // voice/F5 → F21（macOS 无虚拟键码，静默）
     ]

@@ -196,6 +196,7 @@ enum SelfTest {
         // M2 模块自测
         expect(MappingEngine.selfCheck(), "MappingEngine 状态机自测")
         expect(MappingEngine.tapRouteSelfCheck(), "M3 方向键分流快照/判定自测")
+        VoiceButtonSelfTest.run { expect($0, "语音键 · \($1)") }
         expect(ActionRunner.selfCheck(), "ActionRunner 键表/修饰位自测")
         expect(WorkspaceActions.selfCheck(), "WorkspaceActions 工作区动作目录自测")
         expect(Set(KeyRemapper.table.map(\.key)).isSuperset(of: [.volUp, .volDown]),
@@ -513,7 +514,7 @@ enum SelfTest {
         do {
             let good = KeyRemapper.expectedMappingPairs
             expect(KeyRemapper.mappingSatisfied(good), "映射在位：完整正确表 → true")
-            expect(KeyRemapper.mappingSatisfied(good + [(0x700000000 + 0x999, 0x700000000 + 0x998)]),
+            expect(KeyRemapper.mappingSatisfied(good + [(UInt64(0x700000999), UInt64(0x700000998))]),
                    "映射在位：额外第三方条目不影响判定")
             expect(!KeyRemapper.mappingSatisfied(Array(good.dropFirst())),
                    "映射在位：缺一条 → false")

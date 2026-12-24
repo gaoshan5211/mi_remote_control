@@ -44,7 +44,8 @@ final class ATVVBridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
 
     // MARK: - 运行时状态
 
-    private let queue = DispatchQueue(label: "com.miremote.atvv", qos: .userInitiated)
+    // 同一串行队列也用于实体语音键，避免定时器和蓝牙帧同时修改会话。
+    let queue = DispatchQueue(label: "com.miremote.atvv", qos: .userInitiated)
     private var central: CBCentralManager!
 
     /// 用户意图：start() 置真、stop() 置假。断线后据此决定是否自动重连。

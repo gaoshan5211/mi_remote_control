@@ -133,6 +133,9 @@ struct MappingPage: View {
     private var keyEditor: some View {
         let key = model.selectedKey
         let binding = model.binding(for: key)
+        let inheritsVoice = key == .voice && binding.tap == nil && model.currentProfile != "global"
+        let shortAction = inheritsVoice
+            ? VoiceButtonGate.tapAction(in: model.config, bundleID: model.currentProfile) : binding.tap
         return VStack(alignment: .leading, spacing: Spacing.section) {
             // 头部
             HStack(spacing: Spacing.intra) {
@@ -151,25 +154,33 @@ struct MappingPage: View {
 
             // 分组 A：触发方式
             SettingsGroup(title: "触发方式") {
-                SettingsRow(icon: "checkmark", iconColor: .blue, title: "短按", subtitle: "松开时立即触发") {
-                    ActionPicker(action: binding.tap) { new in
+                SettingsRow(icon: "checkmark", iconColor: .blue, title: "短按",
+                            subtitle: inheritsVoice ? "沿用默认动作，松开时触发" : "松开时立即触发") {
+                    ActionPicker(action: shortAction) { new in
                         model.updateBinding(for: key) { $0.tap = new }
                     }
                 }
                 RowDivider()
-                SettingsRow(icon: "clock", iconColor: .orange, title: "长按",
-                            subtitle: "超过 \(model.config.settings.holdMs) ms 触发") {
-                    ActionPicker(action: binding.hold) { new in
-                        model.updateBinding(for: key) { $0.hold = new }
+                if key == .voice {
+                    SettingsRow(icon: "mic", iconColor: .orange, title: "长按",
+                                subtitle: "按住满 \(model.config.settings.holdMs) ms 后开始传音，松开停止") {
+                        Text("按语音设置执行").foregroundStyle(.secondary)
                     }
-                }
-                RowDivider()
-                SettingsRow(icon: "ellipsis", iconColor: .purple, title: "双击",
-                            subtitle: model.config.settings.doubleMs > 0
-                                ? "\(model.config.settings.doubleMs)ms 窗口内连按两次；配了双击后此键短按需等窗口确认"
-                                : "已关闭（在通用页开启）") {
-                    ActionPicker(action: binding.double) { new in
-                        model.updateBinding(for: key) { $0.double = new }
+                } else {
+                    SettingsRow(icon: "clock", iconColor: .orange, title: "长按",
+                                subtitle: "超过 \(model.config.settings.holdMs) ms 触发") {
+                        ActionPicker(action: binding.hold) { new in
+                            model.updateBinding(for: key) { $0.hold = new }
+                        }
+                    }
+                    RowDivider()
+                    SettingsRow(icon: "ellipsis", iconColor: .purple, title: "双击",
+                                subtitle: model.config.settings.doubleMs > 0
+                                    ? "\(model.config.settings.doubleMs)ms 窗口内连按两次；配了双击后此键短按需等窗口确认"
+                                    : "已关闭（在通用页开启）") {
+                        ActionPicker(action: binding.double) { new in
+                            model.updateBinding(for: key) { $0.double = new }
+                        }
                     }
                 }
             }

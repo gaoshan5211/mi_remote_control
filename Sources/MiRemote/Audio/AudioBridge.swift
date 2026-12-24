@@ -214,7 +214,9 @@ final class AudioBridge: PCMSink, @unchecked Sendable {
         for i in 0..<samples.count {
             floats[i] = Float(samples[i]) / 32768.0
         }
-        ring.write(floats)
+        // 与 streamStarted 的 ring.clear 串行。一次补送多帧时也不会清掉开头的声音。
+        let batch = floats
+        stateQueue.async { [self] in ring.write(batch) }
     }
 
     func streamStopped() {

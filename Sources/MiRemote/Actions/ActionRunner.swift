@@ -120,9 +120,26 @@ final class ActionRunner: ActionRunning, @unchecked Sendable {
     }
 
     // MARK: - key_stroke
-    private func keyStroke(key: String, mods: [String]) {
+    /// 专用于前台已核对过的目标进程。禁止回退为全局派发。
+    func sendKeyStroke(_ action: Action, to pid: pid_t) {
+        guard case .keyStroke(let key, let mods) = action else { return }
+        keyStroke(key: key, mods: mods, target: pid)
+    }
+
+    private func keyStroke(key: String, mods: [String], target: pid_t? = nil) {
+        guard let (down, up) = makeKeyStroke(key: key, mods: mods) else { return }
+        if let target {
+            down.postToPid(target)
+            up.postToPid(target)
+        } else {
+            down.post(tap: .cghidEventTap)
+            up.post(tap: .cghidEventTap)
+        }
+    }
+
+    func makeKeyStroke(key: String, mods: [String]) -> (CGEvent, CGEvent)? {
         guard let code = Self.keyCodes[key.lowercased()] else {
-            log("unknown key name: \(key)"); return
+            log("unknown key name: \(key)"); return nil
         }
         // 累积修饰键的设备位与通用 mask。
         var flags = CGEventFlags(rawValue: 0)
@@ -135,17 +152,17 @@ final class ActionRunner: ActionRunning, @unchecked Sendable {
         }
         guard let down = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: true),
               let up   = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: false) else {
-            log("failed to create key event for \(key)"); return
+            log("failed to create key event for \(key)"); return nil
         }
         down.flags = flags
         up.flags = flags
-        down.post(tap: .cghidEventTap)
-        up.post(tap: .cghidEventTap)
+        return (down, up)
     }
 
     // MARK: - system
     private func system(_ name: String) {
         switch name {
+        case "mac_dictation": MacDictation.trigger()
         case "volume_up":   aux(NX_KEYTYPE_SOUND_UP)
         case "volume_down": aux(NX_KEYTYPE_SOUND_DOWN)
         case "mute":        aux(NX_KEYTYPE_MUTE)

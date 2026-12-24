@@ -93,6 +93,7 @@ enum ActionSummary {
 
     private static let baseSystemNames: [(value: String, display: String)] = [
         ("app_mru_back", "回到上一个 App"),
+        ("mac_dictation", "Mac 系统听写"),
         ("volume_up", "音量 ＋"), ("volume_down", "音量 －"), ("mute", "静音"),
         ("play_pause", "播放/暂停"), ("next", "下一曲"), ("prev", "上一曲"),
         ("mission_control", "调度中心"), ("launchpad", "启动台"), ("spotlight", "Spotlight"),

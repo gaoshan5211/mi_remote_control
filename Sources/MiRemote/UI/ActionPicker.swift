@@ -138,6 +138,8 @@ struct ActionPicker: View {
             Button("无") { onChange(nil) }
             Button("发送按键…") { showRecorder = true }
                 .help("录制一个真实键盘快捷键，按遥控键时替你按下")
+            Button("Mac 系统听写") { onChange(VoiceButtonGate.macDictation) }
+                .help("短按启动 Mac 听写，按住遥控器说话。再次短按结束听写，保留文字。")
             Menu("系统功能") {
                 ForEach(ActionSummary.systemNames, id: \.value) { item in
                     Button(item.display) { onChange(.system(item.value)) }

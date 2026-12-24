@@ -1016,7 +1016,7 @@ struct AppWheelView: View {
                     }
                     // 图标沿圆环（从正上方起顺时针均布）
                     ForEach(Array(apps.enumerated()), id: \.offset) { index, entry in
-                        let angle = Double(index) / Double(apps.count) * 2 * .pi - .pi / 2
+                        let angle: Double = Double(index) / Double(apps.count) * 2 * Double.pi - Double.pi / 2
                         icon(entry, isSelected: index == selected)
                             .offset(x: radius * CGFloat(cos(angle)),
                                     y: radius * CGFloat(sin(angle)))

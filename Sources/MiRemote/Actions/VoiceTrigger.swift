@@ -1,6 +1,7 @@
 import Foundation
 import Carbon
 import CoreGraphics
+import AppKit
 
 /// 通用语音触发器：把"遥控器语音键按下/松开"翻译成目标语音工具的热键动作。
 /// 覆盖常见语音转文字工具的三种触发模式：
@@ -144,7 +145,7 @@ enum VoiceTrigger {
     // 遥控器语音键存在抖动（极短的 START/STOP 对），若如实转发会变成"Option 极短点按"，
     // 被豆包当成"单击=开始长录音"。两道防线：
     //  1) 松开去抖：收到 end 后等 250ms 再真正松键，期间来了新 begin 则合并（不重复按下）
-    //  2) 最短按住：Option 至少按住 600ms 再松，避免落入"单击"判定
+    //  2) 最短按住：Option 至少按住 1000ms 再松，避免落入"单击"判定
     private static var isDown = false
     private static var downAtNs: UInt64 = 0
     private static var releaseWork: DispatchWorkItem?
@@ -156,8 +157,10 @@ enum VoiceTrigger {
     private static var sessionConfig: VoiceTriggerConfig?
 
     /// 遥控器语音键按下
-    static func begin(config newConfig: VoiceTriggerConfig? = nil) {
+    static func begin(config newConfig: VoiceTriggerConfig? = nil, expectedPID: pid_t? = nil) {
         queue.async {
+            // 从 BLE 队列到本队列可能已切前台。此时不能把一次新按下送到别的 App。
+            guard expectedPID == nil || NSWorkspace.shared.frontmostApplication?.processIdentifier == expectedPID else { return }
             let cfg = newConfig ?? config
             restoreGeneration &+= 1          // 作废前一会话在途的 IME 延迟恢复
             releaseWork?.cancel()
@@ -190,16 +193,19 @@ enum VoiceTrigger {
     }
 
     /// 遥控器语音键松开
-    static func end() {
+    static func end(audioLeadMs: Int = 0) {
         queue.async {
-            let cfg = sessionConfig ?? config   // 一律按会话锁存配置对称收尾
+            // 如果 begin 因前台已变化而跳过，不能误结束另一会话或重复补键。
+            guard let cfg = sessionConfig, releaseWork == nil else { return }
             switch cfg.mode {
             case .hold:
                 guard isDown else { return }
                 let heldMs = (DispatchTime.now().uptimeNanoseconds - downAtNs) / 1_000_000
                 let extraForMinHold = heldMs >= minHoldMs ? 0 : Int(minHoldMs - heldMs)
-                let wait = max(extraForMinHold, releaseDebounceMs)
+                // 长按开始时补送了前缀，留到 BlackHole 排空，普通会话沿用原来的去抖。
+                let wait = max(extraForMinHold, releaseDebounceMs, audioLeadMs > 0 ? audioLeadMs + 80 : 0)
                 let work = DispatchWorkItem {
+                    releaseWork = nil
                     post(down: false, config: cfg)
                     isDown = false
                     sessionConfig = nil
@@ -212,6 +218,21 @@ enum VoiceTrigger {
                 sessionConfig = nil
                 restoreIMEIfNeeded(cfg)
             }
+        }
+    }
+
+    /// 上一次长按仍在去抖时又快速点按，先对称释放旧修饰键，再派发本次快捷键。
+    static func beforeDictation(_ send: @escaping () -> Void) {
+        queue.async {
+            if releaseWork != nil, isDown, let old = sessionConfig {
+                releaseWork?.cancel()
+                releaseWork = nil
+                post(down: false, config: old)
+                isDown = false
+                sessionConfig = nil
+                restoreIMEIfNeeded(old)
+            }
+            DispatchQueue.main.async(execute: send)
         }
     }
 

@@ -1,5 +1,6 @@
 import Foundation
 import IOKit.hid
+import CoreAudio
 
 /// M2 HID 按键引擎。
 ///
@@ -62,6 +63,7 @@ final class HIDEngine: @unchecked Sendable {
 
         // 只走监听模式，绝不 seize——失败后 Close 重开会让 manager 收不到任何事件。
         let ret = IOHIDManagerOpen(mgr, IOOptionBits(kIOHIDOptionsTypeNone))
+        log("遥控器 IOHID 打开结果 = \(ret)")
         if ret == kIOReturnSuccess {
             delegate?.hidLog("HID: 监听模式已打开")
         } else {
@@ -95,7 +97,10 @@ final class HIDEngine: @unchecked Sendable {
             return
         }
 
-        let event = ButtonEvent(key: key, isDown: isDown, timeNs: DispatchTime.now().uptimeNanoseconds)
+        // 时间戳是 mach 时钟刻度。用真实按压时长判别 350ms 边界，避免 GUI 忙时压缩间隔。
+        let now = DispatchTime.now().uptimeNanoseconds
+        let stamp = key == .voice ? AudioConvertHostTimeToNanos(IOHIDValueGetTimeStamp(value)) : 0
+        let event = ButtonEvent(key: key, isDown: isDown, timeNs: stamp > 0 && stamp <= now ? stamp : now)
         delegate?.hidButton(event)
     }
 
